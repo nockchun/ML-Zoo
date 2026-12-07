@@ -42,7 +42,7 @@ def policy_evaluation_q(env, policy, gamma=0.99):  # [변경] V 평가 → Q 평
     return Q  # [변경] 상태별 V 대신 (상태, 행동)별 Q 반환
 
 pi_random = [[0.25,0.25,0.25,0.25] for i in range(nS)]
-pi_improve = [[0,0.5,0.5,0] for i in range(nS)]
+pi_improve = [[0.1,0.4,0.4,0.1] for i in range(nS)]
 # [변경] 방문하지 않은 (s,a)의 Q는 초기값 0으로 남으며, 추정된 가치가 아니다.
 #        pi_improve는 ←, ↑를 선택하지 않으므로 이 행동들의 Q를 추정하지 못한다.
 
@@ -50,8 +50,7 @@ def print_q_grid(Q):
     Q_grid = Q.reshape(4, 4, nA)  # 행 4개 × 열 4개 × 행동 4개
 
     for row in Q_grid:
-        cells = ['[' + ', '.join(f'{value:.5f}' for value in cell) + ']'
-                 for cell in row]
+        cells = ['[' + ', '.join(f'{value:.5f}' for value in cell) + ']' for cell in row]
         print('  '.join(cells))
 
 print('[+] 랜덤정책의 행동 가치 함수 (각 칸: [←, ↓, →, ↑]):')
