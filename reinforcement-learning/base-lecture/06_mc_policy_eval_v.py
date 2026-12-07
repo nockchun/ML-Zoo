@@ -53,8 +53,6 @@ def policy_evaluation_v(env, policy, gamma=0.99):
     
     return V
 
-env.close()
-
 # ── 평가할 정책 π (pi[s][a] = π(a|s)) ──
 pi_random=[[0.25,0.25,0.25,0.25] for i in range(nS)] # 랜덤 정책: 네 방향 1/4씩
 pi_improve=[[0,0.5,0.5,0] for i in range(nS)] # ↓, →만 1/2씩 (목표 쪽으로만 이동)
@@ -62,3 +60,5 @@ pi_improve=[[0,0.5,0.5,0] for i in range(nS)] # ↓, →만 1/2씩 (목표 쪽�
 np.set_printoptions(precision=5)
 print('[+] 랜덤정책의 상태 가치 함수:\n',policy_evaluation_v(env,pi_random).reshape([4,4]))
 print('[+] 발전된 방향의 상태 가치 함수:\n',policy_evaluation_v(env,pi_improve).reshape([4,4]))
+
+env.close()

@@ -60,4 +60,4 @@ print_q_grid(policy_evaluation_q(env, pi_random))
 print('\n[+] 발전된 방향의 행동 가치 함수 (각 칸: [←, ↓, →, ↑]):')
 print_q_grid(policy_evaluation_q(env, pi_improve))
 
-env.close()  # [변경] 두 정책을 모두 평가한 뒤 환경 종료
+env.close()
