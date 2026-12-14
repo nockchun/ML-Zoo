@@ -167,3 +167,4 @@ cython_debug/
 **/unsloth
 **/spm_models
 **/corpus*.txt
+**/model
