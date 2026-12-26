@@ -12,6 +12,7 @@ nS = env.observation_space.n    # S (상태 공간의 크기)
 nA = env.action_space.n         # A (행동 공간의 크기)
 
 
+# 행동가치함수(Q(s,a))를 frozenlake 4x4 그리드 형태로 출력한다.
 def print_q_grid(Q) -> None:
     # Q.shape = (16, 4): 상태 16개 × 행동 4개의 Q값.
     Q_grid = Q.reshape(4, 4, nA)  # 행 4개 × 열 4개 × 행동 4개.
@@ -74,9 +75,7 @@ def SARSA(env, gamma=0.99, alp=0.01, eps=1.0, eps_decay=0.999, eps_min=0.05) -> 
                 # SARSA 목표: y = r + γ Q(s_next,a_next)
                 # TD 오차 δ = y - Q(s,a)
                 # Q(s,a) ← Q(s,a) + αδ  (기존값 + 학습률 × 오차)
-                Q[s, a] = Q[s, a] + alp * (
-                    r + gamma * Q[s_next, a_next] - Q[s, a]
-                )
+                Q[s, a] = Q[s, a] + alp * (r + gamma * Q[s_next, a_next] - Q[s, a])
 
             if terminated or truncated:
                 break
@@ -87,6 +86,7 @@ def SARSA(env, gamma=0.99, alp=0.01, eps=1.0, eps_decay=0.999, eps_min=0.05) -> 
 
     # 학습 후 표시할 탐욕 정책: π(s) = argmax_a Q(s,a).
     # 학습 중 ε-탐욕 정책과 구분한다. 이 반환값이 항상 최적임을 보장하지는 않는다.
+    # np.argmax를 사용하므로 동률이면 번호가 가장 작은 행동을 선택한다.
     pi = nS * [None]
     for s in range(nS):
         pi[s] = np.argmax(Q[s])
@@ -95,7 +95,6 @@ def SARSA(env, gamma=0.99, alp=0.01, eps=1.0, eps_decay=0.999, eps_min=0.05) -> 
 
 # SARSA 학습 실행
 pi, Q = SARSA(env)
-env.close()
 
 # 구멍·목표 상태는 Q값을 갱신하지 않으므로 그 칸의 행동 번호 0에는 의미가 없다.
 print('학습한 탐욕 정책 (0=왼쪽, 1=아래, 2=오른쪽, 3=위):\n', np.array(pi).reshape(4, 4))
@@ -104,3 +103,4 @@ print('학습한 탐욕 정책 (0=왼쪽, 1=아래, 2=오른쪽, 3=위):\n', np.
 print('\nQ 함수 (각 칸: [왼쪽, 아래, 오른쪽, 위]):')
 print_q_grid(Q)
 
+env.close()

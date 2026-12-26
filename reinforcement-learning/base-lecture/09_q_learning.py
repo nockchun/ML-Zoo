@@ -1,5 +1,4 @@
 # FrozenLake Q-Learning 학습
-
 import gymnasium as gym
 import numpy as np
 
@@ -13,6 +12,7 @@ nS = env.observation_space.n    # S (상태 공간의 크기)
 nA = env.action_space.n         # A (행동 공간의 크기)
 
 
+# 행동가치함수(Q(s,a))를 frozenlake 4x4 그리드 형태로 출력한다.
 def print_q_grid(Q) -> None:
     # Q.shape = (16, 4): 상태 16개 × 행동 4개의 Q값.
     Q_grid = Q.reshape(4, 4, nA)  # 행 4개 × 열 4개 × 행동 4개.
@@ -25,8 +25,7 @@ def print_q_grid(Q) -> None:
 
 # Greedy는 현재 가장 가치가 높다고 추정하는 행동을 선택하고, ε-Greedy는 일정 확률로 다른 행동도 탐색할 기회를 가지는 정책입니다.
 def greedy_select(x) -> np.integer:
-    # argmax_a Q(s,a): Q값이 가장 큰 행동을 선택한다.
-    # 최댓값을 가진 행동이 2개 이상이면 그중 하나를 무작위로 선택한다.
+    # argmax_a Q(s,a): Q값이 가장 큰 행동 선택. 최댓값을 가진 행동이 2개 이상이면 그중 하나를 무작위로 선택한다.
     return np.random.choice(np.argwhere(x == np.max(x)).flatten())
 
 
@@ -47,7 +46,7 @@ def Q_learning(env, gamma=0.99, alp=0.01, eps=1.0, eps_decay=0.999, eps_min=0.05
     # gamma = γ: 할인율, alp = α: 학습률, eps = ε: 탐색 확률.
     # eps_decay: 탐색 확률 감소 계수, eps_min: 최소 탐색 확률.
     # Q-Learning은 최적 행동가치 Q*(s,a)를 추정하도록 학습한다.
-    Q = np.zeros((nS, nA))  # Q(s,a) = 0: 모든 상태·행동의 초기 추정값을 0으로 둔다.
+    Q = np.zeros((nS, nA))  # Q(s,a) = 0: 모든 상태·행동의 초기 추정값을 0으로 둔다. (16상태 × 4행동)
 
     for i in range(10000):
         s, info = env.reset()  # s = S_t: 현재 상태. 매 에피소드 시작점으로 초기화.
@@ -72,9 +71,7 @@ def Q_learning(env, gamma=0.99, alp=0.01, eps=1.0, eps_decay=0.999, eps_min=0.05
                 # 실제 다음 행동과 관계없이, 다음 상태의 최대 Q값을 사용한다.
                 # TD 오차 δ = y - Q(s,a)
                 # Q(s,a) ← Q(s,a) + αδ  (기존값 + 학습률 × 오차)
-                Q[s, a] = Q[s, a] + alp * (
-                    r + gamma * np.max(Q[s_next, :]) - Q[s, a]
-                )
+                Q[s, a] = Q[s, a] + alp * (r + gamma * np.max(Q[s_next, :]) - Q[s, a])
 
             # S_t ← S_{t+1}: 다음 상태를 현재 상태로 변경한다.
             s = s_next
