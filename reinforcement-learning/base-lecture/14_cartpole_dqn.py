@@ -1,0 +1,233 @@
+"""CartPole-v1 | Solved DQN
+타깃 신경망을 사용하는 표준 DQN에 탐험 제어와 경험 메모리 10,000개를 적용한다.
+이번 CartPole 전환에서 바뀐 부분만 [변경]으로 표시한다.
+"""
+
+import gymnasium as gym
+import numpy as np
+import random
+import torch
+from torch import nn
+from torch.optim import Adam
+from collections import deque
+from pathlib import Path
+import matplotlib.pyplot as plt
+from copy import deepcopy
+
+
+# ── 학습 설정 ──────────────────────────────────────────────
+gamma = 0.99               # 할인율 γ. 다음 상태의 가치를 99% 반영
+eps = 1.0                  # 처음에는 항상 무작위로 행동
+eps_decay = 0.998          # 한 스텝마다 ε에 0.998을 곱해 무작위 선택 확률을 줄인다.
+eps_min = 0.05             # 아래 성공 기준을 채우기 전까지만 최소 5%로 유지
+solve_window = 20          # 최근 20개 에피소드를 보고
+solve_count = 18           # 그중 18번 이상 성공했으면 탐험을 끈다(ε = 0).
+solve_score = 500          # [변경] CartPole에서는 에피소드 누적 보상 500점 이상을 성공으로 센다.
+replay_memory_siz = 10000  # 최근 경험을 최대 10,000개 보관해 다양한 경험을 더 오래 남긴다.
+batch_siz = 64             # 한 번 학습할 때 뽑는 경험의 수
+n_episode = 500            # 성공 여부와 관계없이 500회 모두 학습
+seed = 42                  # 세 실습에서 같은 초기 가중치와 난수 시퀀스로 시작한다.
+sync_interval = 100        # 에피소드가 아니라 가중치 갱신 횟수를 기준으로 센다.
+
+
+# ── 1. 행동가치 근사 ───────────────────────────────────────
+def build_network():
+    """[변경] 연속값 4개로 이루어진 상태를 입력받아 두 행동의 Q값을 출력한다."""
+    # [변경] 입력은 [카트 위치, 카트 속도, 막대 각도, 막대 각속도], 출력은 [Qθ(s, 0), Qθ(s, 1)]이다.
+    # [변경] 행동 번호는 0 왼쪽으로 밀기, 1 오른쪽으로 밀기이다.
+    # [변경] 아래 s_dim/a_dim은 환경에서 자동으로 읽어 4/2가 된다. 은닉층 32→32는 유지한다.
+    mlp = nn.Sequential(
+        nn.Linear(s_dim, 32),
+        nn.ReLU(),          # ReLU(x) = max(0, x)
+        nn.Linear(32, 32),
+        nn.ReLU(),
+        nn.Linear(32, a_dim)
+    )
+    return mlp
+
+
+def predict_q(states):
+    """여러 상태의 Q값을 계산한다. 이때는 가중치를 갱신하지 않는다."""
+    # [변경] 입력 (상태 수, 4) → 출력 (상태 수, 2)
+    with torch.no_grad():
+        return model(torch.as_tensor(states, dtype=torch.float32)).numpy()
+
+
+# ── 2. 행동 선택 ───────────────────────────────────────────
+def greedy_select(x):
+    """Q값이 가장 큰 행동의 번호를 반환한다."""
+    # â ∈ argmax_a Qθ(s, a). 최댓값이 여러 개일 때만 그중 무작위로 선택한다.
+    return np.random.choice(np.argwhere(x == np.max(x)).flatten())
+
+
+def epsilon_greedy_select(y_, eps):
+    """ε-greedy 정책으로 환경에서 실제로 실행할 행동을 고른다."""
+    if np.random.random() < eps:
+        # 확률 ε로 모든 행동 중 하나를 뽑는다. 최댓값을 가진 행동도 포함된다.
+        return np.random.randint(0, a_dim)
+    else:
+        # 확률 1−ε로 현재 가장 좋다고 추정한 행동을 고른다.
+        return greedy_select(y_)
+
+
+def decay_epsilon(eps):
+    """한 스텝이 끝날 때마다 무작위 선택 확률을 조금씩 줄인다."""
+    eps = max(eps_min, eps * eps_decay)  # 매 스텝 곱셈 감소, 하한은 0.05
+    # ε이 5%까지 줄었고 최근 성적도 좋으면 탐험을 끄고 배운 정책만 실행한다.
+    # 성적이 기준보다 떨어지면 max(0.05, 0)에 의해 ε이 5%로 돌아와 다시 탐험한다.
+    # [변경] 누적 보상 자체를 더하지 않고, 최근 20회 중 500점 이상인 에피소드의 수를 센다.
+    if eps == eps_min and sum(score >= solve_score for score in epi_scores[-solve_window:]) >= solve_count:
+        return 0.0
+    return eps
+
+
+# ── 3. 경험 저장과 재현 (Experience Replay) ────────────────
+def store_experience(s, a, r, s_next, terminated):
+    """경험 한 개를 저장한다. 메모리가 가득 차면 가장 오래된 경험이 빠진다."""
+    R.append((s, a, r, s_next, terminated))
+
+
+def sample_mini_batch():
+    """연속된 경험끼리의 상관을 줄이기 위해 과거 경험 64개를 무작위로 뽑는다."""
+    mini_batch = random.sample(R, batch_siz)
+    # 같은 인덱스 i의 s, a, r, s_next, terminated는 모두 한 번의 경험에 속한다.
+    s = np.asarray([sample[0] for sample in mini_batch])
+    a = [sample[1] for sample in mini_batch]
+    r = [sample[2] for sample in mini_batch]
+    s_next = np.asarray([sample[3] for sample in mini_batch])
+    terminated = [sample[4] for sample in mini_batch]
+
+    return s, a, r, s_next, terminated
+
+
+# ── 4. Q-learning의 목표값과 신경망 학습 ──────────────────
+@torch.no_grad()
+def next_state_value(s_next):
+    """[표준 DQN] 타깃 모델이 다음 행동을 고르고 그 가치까지 평가한다."""
+    # [변경] 예를 들어 타깃 출력이 [10.5, 12.3]이면 오른쪽(1)의 값 12.3을 쓴다.
+    # 같은 경험이라면 다음 동기화 전까지 이 값이 유지되어 목표가 자주 바뀌지 않는다.
+    target_q = target_model(torch.as_tensor(s_next, dtype=torch.float32))
+    return target_q.amax(dim=1).numpy()  # 각 행에서 max_b Qθ⁻(s′, b)
+
+
+def calculate_targets(Y, a, r, next_q, terminated):
+    """실행한 행동 a의 칸만 TD 목표값으로 교체한다."""
+    # [변경] Y.shape은 (64, 2), next_q.shape은 (64,). a, r, terminated는 길이 64인 리스트이고, terminated의 값은 True/False이다.
+    # a[i]는 환경에서 실제 실행한 행동이다. 다음 상태의 행동과 구분한다.
+    for i in range(batch_siz):
+        if terminated[i]:
+            Y[i, a[i]] = r[i]  # [변경] CartPole은 실패로 종료되는 스텝도 보상 1. 종료 후 미래 보상은 더하지 않는다.
+        else:
+            # y = r + γ max_b Qθ⁻(s′, b)
+            Y[i, a[i]] = r[i] + gamma * next_q[i]
+    return Y
+
+
+def update_network(X, Y):
+    """목표값과 예측값 사이의 평균제곱오차를 줄이도록 Adam으로 한 번 갱신한다."""
+    optimizer.zero_grad()  # 이전 학습에서 계산한 기울기를 지운다.
+
+    # 이번에는 역전파에 필요한 계산 과정을 기록하며 다시 예측한다.
+    Y_pred = model(torch.as_tensor(X, dtype=torch.float32))
+    # TD 오차 δ = y − Qθ(s, a). 선택하지 않은 행동은 목표와 예측이 같아 오차가 0이다.
+    # MSE는 출력 전체에 대해 평균을 낸다. L = Σᵢ δᵢ² / (batch_siz × a_dim)
+    loss = loss_fn(Y_pred, torch.as_tensor(Y, dtype=torch.float32))
+    loss.backward()   # 역전파로 손실의 기울기 ∇θL을 계산한다.
+    optimizer.step()  # Adam이 기울기를 이용해 θ를 갱신한다.
+
+
+def model_learning():
+    """경험을 뽑아 TD 목표값을 만들고 신경망을 한 번 학습한다."""
+    s, a, r, s_next, terminated = sample_mini_batch()
+    X = s
+
+    # [변경] s/s_next.shape은 (64, 4): 경험에서 뽑은 상태 64개 × 상태별 연속값 4개. 64는 batch_siz이다.
+    # [변경] Y.shape은 (64, 2): 상태 64개 × 각 상태에서 두 행동의 Q값
+    # Y[i, a]는 i번째 상태에서 행동 a의 Q값이다.
+    Y = predict_q(s)               # [변경] 현재 상태의 두 Q값을 온라인 모델로 예측한다.
+    next_q = next_state_value(s_next)  # [비교] 다음 상태에서 가져올 값이 달라지는 부분(θ⁻)
+    # [변경] Y.shape은 (64, 2), next_q.shape은 (64,). a, r, terminated는 길이 64인 리스트이고, terminated의 값은 True/False이다.
+    Y = calculate_targets(Y, a, r, next_q, terminated)
+    update_network(X, Y)
+
+
+def sync_target_model(updates):
+    """표준 DQN과 Double DQN 모두 100번 학습할 때마다 온라인 가중치를 타깃에 복사한다."""
+    # 역전파로 학습하는 모델은 온라인 모델뿐이다. 타깃은 복사할 때만 바뀐다.
+    if updates % sync_interval == 0:
+        target_model.load_state_dict(model.state_dict())  # θ⁻ ← θ
+
+
+# ── 5. 학습 결과 처리 ─────────────────────────────────────
+def save_model(model):
+    """현재 파이썬 파일 아래의 model 폴더에 신경망 가중치를 저장한다."""
+    model_dir = Path(__file__).resolve().parent / 'model'
+    model_dir.mkdir(exist_ok=True)
+    torch.save(model.state_dict(), model_dir / '04_cartpole_improved_dqn.pth')  # [변경] CartPole 가중치를 구분해 저장한다.
+
+
+def plot_scores(epi_scores):
+    """[변경] CartPole은 매 스텝 보상 1을 받으므로 누적 보상은 버틴 스텝 수이다."""
+    plt.plot(range(1, len(epi_scores) + 1), epi_scores)
+    plt.title('Improved DQN scores for CartPole-v1')  # [변경] 환경에 맞춘 그래프 제목
+    plt.ylabel('Episode reward (steps survived)')  # [변경] 목표 도착 여부 대신 에피소드 누적 보상을 표시한다.
+    plt.xlabel('Episode')
+    plt.grid()
+    plt.show()
+
+
+# ── 학습 실행 ──────────────────────────────────────────────
+random.seed(seed)
+np.random.seed(seed)
+torch.manual_seed(seed)
+torch.set_num_threads(1)
+
+# [변경] CartPole은 처음부터 shape (4,)의 연속값 상태를 반환하므로 원-핫 변환 래퍼가 필요 없다.
+# [변경] FrozenLake 전용 is_slippery 인수를 제거하고 CartPole-v1을 생성한다.
+env = gym.make('CartPole-v1')  # [변경] 환경 전환
+s_dim = env.observation_space.shape[0] # 상태를 이루는 값의 개수. shape이 (4,)이므로 4 → 신경망의 입력 크기
+a_dim = env.action_space.n
+
+model = build_network()  # 온라인 모델 θ
+# 가중치가 독립적인 복사본을 만든다. eval()은 추론 모드 설정이고, 복사는 deepcopy가 한다.
+target_model = deepcopy(model).eval() # 타깃 모델 θ⁻. 온라인 모델을 복사해 목표값 계산에만 쓴다(eval: 추론 모드).
+updates = 0
+loss_fn = nn.MSELoss()
+optimizer = Adam(model.parameters(), lr=0.001, eps=1e-7)  # Adam의 eps는 수치 안정화용
+R = deque(maxlen=replay_memory_siz)
+epi_scores = []
+
+for i in range(n_episode):
+    s, info = env.reset(seed=seed if i == 0 else None)  # 새 에피소드를 시작한다. 신경망과 경험 메모리는 유지한다.
+    episode_score = 0
+
+    while True:
+        # ① 실제 행동은 세 방식 모두 온라인 모델과 ε-greedy로 정한다.
+        y_ = predict_q(s.reshape([1, s_dim]))[0]
+        a = epsilon_greedy_select(y_, eps)
+
+        # ② 경험 저장
+        s_next, r, terminated, truncated, info = env.step(a)
+        store_experience(s, a, r, s_next, terminated)
+
+        # ③ 경험이 193개 쌓인 시점부터 매 스텝 한 번 학습한다.
+        if len(R) > batch_siz * 3:
+            model_learning()
+            updates += 1
+            sync_target_model(updates)
+
+        # ④ 상태를 바꾸고 다음 행동의 탐험 확률을 낮춘다.
+        s = s_next
+        episode_score += r
+        eps = decay_epsilon(eps)
+
+        # ⑤ 시간 제한만 걸리면 반복문은 끝내되 TD 목표에는 다음 상태의 가치를 포함한다.
+        if terminated or truncated:
+            epi_scores.append(episode_score)
+            break
+
+    print(i + 1, '번째 에피소드의 누적 보상:', epi_scores[i])  # [변경] CartPole의 에피소드 점수를 출력한다.
+
+save_model(model)
+env.close()
+plot_scores(epi_scores)
