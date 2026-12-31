@@ -1,11 +1,11 @@
 """CartPole-v1 | 수렴하는 DQN
 14번의 표준 DQN(타깃 신경망이 다음 행동을 고르고 평가까지 한다), 신경망, 경험 메모리, 할인율, 배치 크기, 에피소드 수를 그대로 유지한다.
 학습 앞쪽은 불안정해도 뒤쪽으로 갈수록 점수가 500 근처로 모이게 하는 것이 목표이다.
-14번에서 고친 부분은 [19 변경], 새로 넣은 부분은 [19 추가]로 표시한다. 표시가 없으면 14번과 같다.
+14번에서 고친 부분은 [16 변경], 새로 넣은 부분은 [16 추가]로 표시한다. 표시가 없으면 14번과 같다.
 
-[19 추가] ① 성적 연동 학습률: 못할 때는 크게, 잘할수록 작게 배운다. (수렴의 핵심)
-[19 변경] ② 소프트맥스 탐험: ε-greedy 대신 두 Q값의 차이에 따라 탐험한다.
-[19 변경] ③ 소프트 업데이트: 타깃을 100번마다 통째로 바꾸지 않고 매번 1%씩 바꾼다.
+[16 추가] ① 성적 연동 학습률: 못할 때는 크게, 잘할수록 작게 배운다. (수렴의 핵심)
+[16 변경] ② 소프트맥스 탐험: ε-greedy 대신 두 Q값의 차이에 따라 탐험한다.
+[16 변경] ③ 소프트 업데이트: 타깃을 100번마다 통째로 바꾸지 않고 매번 1%씩 바꾼다.
 """
 
 import gymnasium as gym
@@ -22,9 +22,9 @@ from copy import deepcopy
 
 # ── 학습 설정 ──────────────────────────────────────────────
 gamma = 0.99               # 할인율 γ. 다음 상태의 가치를 99% 반영
-lr_max = 0.001             # [19 추가] 가장 못할 때의 학습률. 14번이 끝까지 쓰던 값과 같다.
-lr_min_ratio = 0.001       # [19 추가] 최근 20회가 모두 500점이면 학습률을 lr_max의 0.1%까지 낮춘다. 0은 아니다.
-temperature = 1.0          # [19 변경] ε 대신 쓰는 온도 T. 두 Q값의 차이가 T보다 훨씬 크면 거의 항상 좋은 행동을 고른다.
+lr_max = 0.001             # [16 추가] 가장 못할 때의 학습률. 14번이 끝까지 쓰던 값과 같다.
+lr_min_ratio = 0.001       # [16 추가] 최근 20회가 모두 500점이면 학습률을 lr_max의 0.1%까지 낮춘다. 0은 아니다.
+temperature = 1.0          # [16 변경] ε 대신 쓰는 온도 T. 두 Q값의 차이가 T보다 훨씬 크면 거의 항상 좋은 행동을 고른다.
 solve_window = 20          # 최근 20개 에피소드를 보고
 solve_count = 18           # 그중 18번 이상 성공했으면 탐험을 끈다.
 solve_score = 500         # CartPole에서는 에피소드 누적 보상 500점 이상을 성공으로 센다.
@@ -32,7 +32,7 @@ replay_memory_siz = 10000  # 최근 경험을 최대 10,000개 보관해 다양�
 batch_siz = 64             # 한 번 학습할 때 뽑는 경험의 수
 n_episode = 500            # 성공 여부와 관계없이 500회 모두 학습
 seed = 42                  # 세 실습에서 같은 초기 가중치와 난수 시퀀스로 시작한다.
-tau = 0.01                 # [19 변경] 가중치를 갱신할 때마다 온라인 가중치를 타깃에 1%씩 섞는다.
+tau = 0.01                 # [16 변경] 가중치를 갱신할 때마다 온라인 가중치를 타깃에 1%씩 섞는다.
 
 
 # ── 1. 행동가치 근사 ───────────────────────────────────────
@@ -66,19 +66,19 @@ def greedy_select(x):
 
 
 def softmax_select(y_, solved):
-    """[19 변경] epsilon_greedy_select를 대신한다. Q값의 차이에 따라 행동 확률을 정한다."""
+    """[16 변경] epsilon_greedy_select를 대신한다. Q값의 차이에 따라 행동 확률을 정한다."""
     if solved:
         return greedy_select(y_)  # 성공 기준을 채운 동안에는 14번처럼 탐험하지 않는다.
 
-    # [19 변경] π(a|s) = exp(Qθ(s, a) / T) / Σ_b exp(Qθ(s, b) / T)
-    # [19 변경] Q값이 [50.0, 50.1]이면 약 48:52로 탐험하고, [50, 60]이면 오른쪽(1)을 99.99% 이상 고른다.
+    # [16 변경] π(a|s) = exp(Qθ(s, a) / T) / Σ_b exp(Qθ(s, b) / T)
+    # [16 변경] Q값이 [50.0, 50.1]이면 약 48:52로 탐험하고, [50, 60]이면 오른쪽(1)을 99.99% 이상 고른다.
     z = (y_ - np.max(y_)).astype(np.float64) / temperature  # 최댓값을 빼도 확률은 같고, exp가 너무 커지지 않는다.
     p = np.exp(z) / np.sum(np.exp(z))
     return np.random.choice(a_dim, p=p)
 
 
 def is_solved():
-    """[19 변경] decay_epsilon을 대신한다. 최근 성적이 성공 기준을 채웠는지 확인한다."""
+    """[16 변경] decay_epsilon을 대신한다. 최근 성적이 성공 기준을 채웠는지 확인한다."""
     # 누적 보상 자체를 더하지 않고, 최근 20회 중 500점 이상인 에피소드의 수를 센다.
     # 성적이 기준보다 떨어지면 False가 되어 다시 탐험한다.
     return sum(score >= solve_score for score in epi_scores[-solve_window:]) >= solve_count
@@ -108,7 +108,7 @@ def sample_mini_batch():
 def next_state_value(s_next):
     """[표준 DQN] 타깃 모델이 다음 행동을 고르고 그 가치까지 평가한다."""
     # 예를 들어 타깃 출력이 [10.5, 12.3]이면 오른쪽(1)의 값 12.3을 쓴다.
-    # [19 변경] 타깃은 매번 1%씩만 바뀌므로, 같은 경험의 목표값도 갑자기 바뀌지 않고 천천히 움직인다.
+    # [16 변경] 타깃은 매번 1%씩만 바뀌므로, 같은 경험의 목표값도 갑자기 바뀌지 않고 천천히 움직인다.
     target_q = target_model(torch.as_tensor(s_next, dtype=torch.float32))
     return target_q.amax(dim=1).numpy()  # 각 행에서 max_b Qθ⁻(s′, b)
 
@@ -156,14 +156,14 @@ def model_learning():
 
 @torch.no_grad()
 def sync_target_model():
-    """[19 변경] 한 번 학습할 때마다 온라인 가중치를 타깃에 조금씩 섞는다(소프트 업데이트)."""
+    """[16 변경] 한 번 학습할 때마다 온라인 가중치를 타깃에 조금씩 섞는다(소프트 업데이트)."""
     # 역전파로 학습하는 모델은 온라인 모델뿐이다. 타깃은 온라인 모델을 천천히 따라간다.
     for target_w, w in zip(target_model.parameters(), model.parameters()):
-        target_w.copy_((1 - tau) * target_w + tau * w)  # [19 변경] θ⁻ ← (1 − τ)θ⁻ + τθ
+        target_w.copy_((1 - tau) * target_w + tau * w)  # [16 변경] θ⁻ ← (1 − τ)θ⁻ + τθ
 
 
 def adjust_learning_rate():
-    """[19 추가] 최근 20회 성적이 좋을수록 학습률을 낮춘다. 에피소드를 시작할 때 한 번 부른다."""
+    """[16 추가] 최근 20회 성적이 좋을수록 학습률을 낮춘다. 에피소드를 시작할 때 한 번 부른다."""
     # 성적 p = 최근 20회 평균 점수 / 500. 20회가 안 됐으면 없는 회차를 0점으로 센다.
     # p = 0이면 학습률 0.001, p = 0.5이면 약 0.0005, p = 1이면 0.000001이다.
     # 잘할 때는 조금씩만 고쳐 좋은 정책을 지키고, 무너지면 학습률이 저절로 커져 다시 빨리 배운다.
@@ -178,11 +178,11 @@ def save_model(model):
     """현재 파이썬 파일 아래의 model 폴더에 신경망 가중치를 저장한다."""
     model_dir = Path(__file__).resolve().parent / 'model'
     model_dir.mkdir(exist_ok=True)
-    torch.save(model.state_dict(), model_dir / '19_cartpole_converged_standard_dqn.pth')  # [19 변경] 파일 이름
+    torch.save(model.state_dict(), model_dir / '19_cartpole_converged_standard_dqn.pth')  # [16 변경] 파일 이름
 
 
 def print_convergence(epi_scores):
-    """[19 추가] 100회씩 나눠 평균과 최저 점수를 출력해 뒤로 갈수록 500에 모이는지 확인한다."""
+    """[16 추가] 100회씩 나눠 평균과 최저 점수를 출력해 뒤로 갈수록 500에 모이는지 확인한다."""
     for k in range(0, len(epi_scores), 100):
         block = epi_scores[k:k + 100]
         print(k + 1, '~', k + len(block), '회 | 평균:', np.mean(block), '| 최저:', min(block),
@@ -190,15 +190,15 @@ def print_convergence(epi_scores):
 
 
 def plot_scores(epi_scores, learning_rates):
-    """[19 변경] 위에는 14번과 같은 점수 그래프, 아래에는 학습률의 변화를 그린다."""
-    plt.subplot(2, 1, 1)  # [19 추가]
+    """[16 변경] 위에는 14번과 같은 점수 그래프, 아래에는 학습률의 변화를 그린다."""
+    plt.subplot(2, 1, 1)  # [16 추가]
     plt.plot(range(1, len(epi_scores) + 1), epi_scores)
-    plt.title('Converged DQN scores for CartPole-v1')  # [19 변경] 그래프 제목
+    plt.title('Converged DQN scores for CartPole-v1')  # [16 변경] 그래프 제목
     plt.ylabel('Episode reward')  # 목표 도착 여부 대신 에피소드 누적 보상(버틴 스텝 수)을 표시한다.
     plt.grid()
-    plt.subplot(2, 1, 2)  # [19 추가]
-    plt.semilogy(range(1, len(learning_rates) + 1), learning_rates, color='tab:orange')  # [19 추가] 세로축은 로그 눈금
-    plt.ylabel('Learning rate')  # [19 추가]
+    plt.subplot(2, 1, 2)  # [16 추가]
+    plt.semilogy(range(1, len(learning_rates) + 1), learning_rates, color='tab:orange')  # [16 추가] 세로축은 로그 눈금
+    plt.ylabel('Learning rate')  # [16 추가]
     plt.xlabel('Episode')
     plt.grid()
     plt.show()
@@ -224,18 +224,18 @@ loss_fn = nn.MSELoss()
 optimizer = Adam(model.parameters(), lr=lr_max, eps=1e-7)  # Adam의 eps는 수치 안정화용
 R = deque(maxlen=replay_memory_siz)
 epi_scores = []
-learning_rates = []  # [19 추가] 에피소드마다 사용한 학습률
+learning_rates = []  # [16 추가] 에피소드마다 사용한 학습률
 
 for i in range(n_episode):
     s, info = env.reset(seed=seed if i == 0 else None)  # 새 에피소드를 시작한다. 신경망과 경험 메모리는 유지한다.
     episode_score = 0
-    solved = is_solved()  # [19 변경] 성공 기준을 채웠으면 이번 에피소드는 탐험하지 않는다. 학습은 계속한다.
-    learning_rates.append(adjust_learning_rate())  # [19 추가] 최근 성적에 맞춰 학습률을 정한다.
+    solved = is_solved()  # [16 변경] 성공 기준을 채웠으면 이번 에피소드는 탐험하지 않는다. 학습은 계속한다.
+    learning_rates.append(adjust_learning_rate())  # [16 추가] 최근 성적에 맞춰 학습률을 정한다.
 
     while True:
-        # ① 실제 행동은 온라인 모델과 소프트맥스 탐험으로 정한다. [19 변경]
+        # ① 실제 행동은 온라인 모델과 소프트맥스 탐험으로 정한다. [16 변경]
         y_ = predict_q(s.reshape([1, s_dim]))[0]
-        a = softmax_select(y_, solved)  # [19 변경]
+        a = softmax_select(y_, solved)  # [16 변경]
 
         # ② 경험 저장
         s_next, r, terminated, truncated, info = env.step(a)
@@ -245,9 +245,9 @@ for i in range(n_episode):
         if len(R) > batch_siz * 3:
             model_learning()
             updates += 1
-            sync_target_model()  # [19 변경]
+            sync_target_model()  # [16 변경]
 
-        # ④ 상태를 바꾼다. [19 변경] 줄여 나갈 ε이 없다.
+        # ④ 상태를 바꾼다. [16 변경] 줄여 나갈 ε이 없다.
         s = s_next
         episode_score += r
 
@@ -260,5 +260,5 @@ for i in range(n_episode):
 
 save_model(model)
 env.close()
-print_convergence(epi_scores)  # [19 추가]
-plot_scores(epi_scores, learning_rates)  # [19 변경]
+print_convergence(epi_scores)  # [16 추가]
+plot_scores(epi_scores, learning_rates)  # [16 변경]
